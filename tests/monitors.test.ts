@@ -489,6 +489,145 @@ describe("monitors add", () => {
     expect(r.json().notificationIDList).toEqual([3, 5, 6]);
   });
 
+  test("--notifications-from warns with the id and name of each copied notification only", async () => {
+    const source = kuma.state.monitors.find((m) => m.id === 7)!;
+    source.name = 'the "src"\nmonitor';
+    source.notificationIDList = [5, 3];
+    kuma.state.notifications.find((n) => n.id === 5)!.name = 'ops "main"\nalerts';
+    kuma.state.notifications.push(
+      { id: 6, name: "def", active: true, isDefault: true, userId: 1, config: "{}" },
+      { id: 8, name: "own", active: true, isDefault: false, userId: 1, config: "{}" },
+    );
+    const r = await run(
+      sb,
+      [
+        "monitors",
+        "add",
+        "--type",
+        "push",
+        "--name",
+        "nw1",
+        "--notifications-from",
+        "7",
+        "--notification-id",
+        "8",
+      ],
+      creds(kuma.url),
+    );
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      'warning: notifications copied from monitor 7 ("the \\"src\\"\\nmonitor"): 3 ("n3"), 5 ("ops \\"main\\"\\nalerts")\n',
+    );
+    expect(r.json().notificationIDList).toEqual([3, 5, 6, 8]);
+  });
+
+  test("--notifications-from also names a copied notification that is a default or named itself", async () => {
+    kuma.state.notifications.find((n) => n.id === 3)!.isDefault = true;
+    const file = join(sb.dir, "monitor.json");
+    writeFileSync(file, JSON.stringify({ upsideDown: false }));
+    const r = await run(
+      sb,
+      [
+        "monitors",
+        "add",
+        "--type",
+        "push",
+        "--name",
+        "nw6",
+        "--notifications-from",
+        "7",
+        "--notification-id",
+        "5",
+        "--set",
+        "description=x",
+        "--config-file",
+        file,
+      ],
+      creds(kuma.url),
+    );
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      'warning: notifications copied from monitor 7 ("Taba"): 3 ("n3"), 5 ("n5")\n',
+    );
+    expect(r.json().notificationIDList).toEqual([3, 5]);
+  });
+
+  test("--notifications-from does not warn when the source has no notifications", async () => {
+    const r = await run(
+      sb,
+      ["monitors", "add", "--type", "push", "--name", "nw2", "--notifications-from", "9"],
+      creds(kuma.url),
+    );
+    expect(r.code).toBe(0);
+    expect(r.json().notificationIDList).toEqual([]);
+    expect(r.stderr).toBe("");
+  });
+
+  test.each(["--set", "--config-file"])(
+    "--notifications-from does not warn when %s replaces the copied list",
+    async (source) => {
+      const file = join(sb.dir, "monitor.json");
+      writeFileSync(file, JSON.stringify({ notificationIDList: [3] }));
+      const value = source === "--set" ? "notificationIDList=[3]" : file;
+      const r = await run(
+        sb,
+        [
+          "monitors",
+          "add",
+          "--type",
+          "push",
+          "--name",
+          "nw3",
+          "--notifications-from",
+          "7",
+          source,
+          value,
+        ],
+        creds(kuma.url),
+      );
+      expect(r.code).toBe(0);
+      expect(r.json().notificationIDList).toEqual([3]);
+      expect(r.stderr).toBe("");
+    },
+  );
+
+  test("--notifications-from does not warn when Kuma refuses the add", async () => {
+    kuma.state.fail = { add: "add refused" };
+    const r = await run(
+      sb,
+      ["monitors", "add", "--type", "push", "--name", "nw4", "--notifications-from", "7"],
+      creds(kuma.url),
+    );
+    expect(r.code).toBe(1);
+    expect(r.stderr).toBe("add refused\n");
+  });
+
+  test("--notifications-from still warns when a tag fails after the monitor was created", async () => {
+    kuma.state.tags = [{ id: 5, name: "env", color: "#fff" }];
+    kuma.state.fail = { addMonitorTag: "tag refused" };
+    const r = await run(
+      sb,
+      [
+        "monitors",
+        "add",
+        "--type",
+        "push",
+        "--name",
+        "nw5",
+        "--notifications-from",
+        "Taba",
+        "--tag",
+        "5",
+      ],
+      creds(kuma.url),
+    );
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(
+      'warning: notifications copied from monitor 7 ("Taba"): 3 ("n3"), 5 ("n5")\n',
+    );
+    expect(r.stderr).toContain("was created, but attaching tag 5 failed: tag refused");
+  });
+
   test("--no-default-notifications sends only the named notification ids", async () => {
     kuma.state.notifications = [
       { id: 6, name: "def", active: true, isDefault: true, userId: 1, config: "{}" },
