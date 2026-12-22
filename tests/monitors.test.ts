@@ -490,6 +490,9 @@ describe("monitors add", () => {
   });
 
   test("--notifications-from warns with the id and name of each copied notification only", async () => {
+    const source = kuma.state.monitors.find((m) => m.id === 7)!;
+    source.name = 'the "src"\nmonitor';
+    source.notificationIDList = [5, 3];
     kuma.state.notifications.find((n) => n.id === 5)!.name = 'ops "main"\nalerts';
     kuma.state.notifications.push(
       { id: 6, name: "def", active: true, isDefault: true, userId: 1, config: "{}" },
@@ -513,9 +516,40 @@ describe("monitors add", () => {
     );
     expect(r.code).toBe(0);
     expect(r.stderr).toBe(
-      'warning: notifications copied from monitor 7 ("Taba"): 3 ("n3"), 5 ("ops \\"main\\"\\nalerts")\n',
+      'warning: notifications copied from monitor 7 ("the \\"src\\"\\nmonitor"): 3 ("n3"), 5 ("ops \\"main\\"\\nalerts")\n',
     );
     expect(r.json().notificationIDList).toEqual([3, 5, 6, 8]);
+  });
+
+  test("--notifications-from also names a copied notification that is a default or named itself", async () => {
+    kuma.state.notifications.find((n) => n.id === 3)!.isDefault = true;
+    const file = join(sb.dir, "monitor.json");
+    writeFileSync(file, JSON.stringify({ upsideDown: false }));
+    const r = await run(
+      sb,
+      [
+        "monitors",
+        "add",
+        "--type",
+        "push",
+        "--name",
+        "nw6",
+        "--notifications-from",
+        "7",
+        "--notification-id",
+        "5",
+        "--set",
+        "description=x",
+        "--config-file",
+        file,
+      ],
+      creds(kuma.url),
+    );
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      'warning: notifications copied from monitor 7 ("Taba"): 3 ("n3"), 5 ("n5")\n',
+    );
+    expect(r.json().notificationIDList).toEqual([3, 5]);
   });
 
   test("--notifications-from does not warn when the source has no notifications", async () => {
