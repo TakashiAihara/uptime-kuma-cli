@@ -2500,11 +2500,22 @@ export function registerMonitors(program: Command): void {
               .notifications()
               .filter((n) => n.isDefault === true)
               .map((n) => n.id);
+      // A hatch notificationIDList replaces the merged list below, so the
+      // copied notifications are only reported when no hatch key is set.
+      let copiedFrom: { id: number; name: string; ids: number[] } | undefined;
       if (notificationsFromArg !== undefined) {
         const srcId = s.resolveMonitorId(notificationsFromArg);
         const src = s.monitorById(srcId);
         if (!src) fail(1, `monitor ${srcId} not found`);
-        ids.push(...notificationIdArray(src.notificationIDList));
+        const copiedIds = notificationIdArray(src.notificationIDList);
+        ids.push(...copiedIds);
+        if (
+          copiedIds.length > 0 &&
+          sets.notificationIDList === undefined &&
+          fileConfig.notificationIDList === undefined
+        ) {
+          copiedFrom = { id: srcId, name: src.name, ids: copiedIds };
+        }
       }
       for (const raw of notificationIdArgs) {
         ids.push(s.resolveNotificationId(raw));
@@ -2739,6 +2750,13 @@ export function registerMonitors(program: Command): void {
       if (type === "pm2") await checkPm2Process(s, monitor);
 
       const res = await s.request("add", [monitor]);
+      if (copiedFrom !== undefined) {
+        const from = `monitor ${copiedFrom.id} (${JSON.stringify(copiedFrom.name)})`;
+        const copied = copiedFrom.ids
+          .map((id) => `${id} (${JSON.stringify(s.notificationById(id)!.name)})`)
+          .join(", ");
+        console.error(`warning: notifications copied from ${from}: ${copied}`);
+      }
       const out: Record<string, unknown> = {
         id: res?.monitorID ?? null,
         name,

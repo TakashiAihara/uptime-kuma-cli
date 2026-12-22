@@ -209,7 +209,25 @@ describe.skipIf(!process.env.UPTIME_KUMA_IT_URL)("monitors (real Kuma)", () => {
     expect(gOnly.code).toBe(0);
     expect(gOnly.json().notificationIDList).toEqual([otherId]);
 
-    for (const id of [both.json().id, only.json().id]) {
+    // it-notif-def attaches here too, but as a default: only the copied one is named
+    const copy = await cliRun(sb, [
+      "monitors",
+      "add",
+      "--type",
+      "push",
+      "--name",
+      "it-notif-copy",
+      "--notifications-from",
+      "it-notif-only",
+      "--paused",
+    ]);
+    expect(copy.code).toBe(0);
+    expect(copy.json().notificationIDList).toEqual(expected);
+    expect(copy.stderr).toBe(
+      `warning: notifications copied from monitor ${only.json().id} ("it-notif-only"): ${otherId} ("it-notif-other")\n`,
+    );
+
+    for (const id of [both.json().id, only.json().id, copy.json().id]) {
       const d = await cliRun(sb, ["monitors", "delete", String(id), "--yes"]);
       expect(d.code).toBe(0);
     }
